@@ -712,6 +712,8 @@
         #pdfHeader { display: none; }
     </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 
     <!-- Firebase SDK from jsdelivr CDN (more reliable than gstatic) -->
     <script src="https://cdn.jsdelivr.net/npm/firebase@9.22.0/firebase-app-compat.js"></script>
@@ -842,7 +844,7 @@
         <div class="phase-section">
             <div class="phase-header" style="cursor: pointer;" onclick="togglePhase('phase1')">
                 <span id="phase1Toggle" style="font-size: 1.5rem; font-weight: bold; color: var(--accent); background: rgba(201, 161, 105, 0.2); padding: 0.2rem 0.6rem; border-radius: 4px; user-select: none; transition: all 0.2s; margin-right: 1rem;">−</span>
-                <span class="phase-number">Phase 1 of 4</span>
+                <span class="phase-number">Phase 1 of 5</span>
                 <h2 class="phase-title">Acquisition</h2>
             </div>
 
@@ -892,7 +894,7 @@
         <div class="phase-section">
             <div class="phase-header" style="cursor: pointer;" onclick="togglePhase('phase2')">
                 <span id="phase2Toggle" style="font-size: 1.5rem; font-weight: bold; color: var(--accent); background: rgba(201, 161, 105, 0.2); padding: 0.2rem 0.6rem; border-radius: 4px; user-select: none; transition: all 0.2s; margin-right: 1rem;">−</span>
-                <span class="phase-number">Phase 2 of 4</span>
+                <span class="phase-number">Phase 2 of 5</span>
                 <h2 class="phase-title">Entitlement</h2>
             </div>
 
@@ -1087,7 +1089,7 @@
         <div class="phase-section">
             <div class="phase-header" style="cursor: pointer;" onclick="togglePhase('phase3')">
                 <span id="phase3Toggle" style="font-size: 1.5rem; font-weight: bold; color: var(--accent); background: rgba(201, 161, 105, 0.2); padding: 0.2rem 0.6rem; border-radius: 4px; user-select: none; transition: all 0.2s; margin-right: 1rem;">−</span>
-                <span class="phase-number">Phase 3 of 4</span>
+                <span class="phase-number">Phase 3 of 5</span>
                 <h2 class="phase-title">Construction</h2>
             </div>
 
@@ -2821,41 +2823,144 @@
         document.getElementById('backToDashboardBtn').addEventListener('click', showDashboard);
 
         // ─── EXPORT PDF ──────────────────────────────────────────────────
-        document.getElementById('exportPdfBtn').addEventListener('click', function() {
-            // Populate the PDF-only header with live data
-            const address = document.getElementById('projectAddress').value || 'Untitled Project';
-            const status  = document.getElementById('projectStatus').value || '';
-            const date    = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+        // Builds a formatted PDF from the model's data (not a print of the page).
+        function pdfCellText(el) {
+            if (el.tagName === 'INPUT') return el.type === 'checkbox' ? (el.checked ? 'Yes' : 'No') : (el.value || '');
+            if (el.tagName === 'SELECT') { const o = el.options[el.selectedIndex]; return o ? o.text : ''; }
+            const c = el.cloneNode(true);
+            c.querySelectorAll('button, script, style').forEach(n => n.remove());
+            c.querySelectorAll('input').forEach(i => {
+                i.replaceWith(document.createTextNode(i.type === 'checkbox' ? (i.checked ? 'Yes' : 'No') : (i.value || '')));
+            });
+            c.querySelectorAll('select').forEach(s => {
+                const o = s.options[s.selectedIndex];
+                s.replaceWith(document.createTextNode(o ? o.text : ''));
+            });
+            return c.textContent.replace(/\u21B3/g, '-').replace(/\s+/g, ' ').replace(/(\d) %/g, '$1%').trim()
+                .replace(/[^\x20-\x7E\u00A0-\u00FF\u2013\u2014\u2022]/g, '');
+        }
 
-            document.getElementById('pdfAddress').textContent = address;
-            document.getElementById('pdfStatus').textContent  = status;
-            document.getElementById('pdfDate').textContent    = 'Generated: ' + date;
-
-            // Set page title so the PDF filename = address
-            const originalTitle = document.title;
-            document.title = address + ' — Deal Proforma';
-
-            // Ensure model page is visible before printing
-            // (it should already be visible when on model page, but force it)
-            const modelPage = document.getElementById('modelPage');
-            const dashboardPage = document.getElementById('dashboardPage');
-            const prevModelDisplay = modelPage.style.display;
-            const prevDashDisplay  = dashboardPage.style.display;
-
-            modelPage.style.display = 'block';
-            dashboardPage.style.display = 'none';
-
-            // Small delay to let browser render before print dialog
-            setTimeout(function() {
+        function exportFormattedPdf() {
+            const jsPDF = window.jspdf && window.jspdf.jsPDF;
+            if (!jsPDF || !jsPDF.API.autoTable) {
+                alert('The PDF library could not be loaded (check your internet connection). Using the browser print dialog instead.');
                 window.print();
-                // Restore state after a delay (print dialog is synchronous in most browsers)
-                setTimeout(function() {
-                    document.title = originalTitle;
-                    modelPage.style.display = prevModelDisplay;
-                    dashboardPage.style.display = prevDashDisplay;
-                }, 500);
-            }, 100);
-        });
+                return;
+            }
+            const doc = new jsPDF({ unit: 'pt', format: 'letter' });
+            const PW = doc.internal.pageSize.getWidth(), PH = doc.internal.pageSize.getHeight(), M = 36;
+            const NAVY = [44, 62, 80], GOLD = [201, 161, 105], LIGHT = [236, 240, 244];
+            const address = document.getElementById('projectAddress').value || 'Untitled Project';
+            const status = pdfCellText(document.getElementById('projectStatus'));
+            const dateStr = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+
+            // Title band
+            doc.setFillColor(...NAVY); doc.rect(0, 0, PW, 86, 'F');
+            doc.setFillColor(...GOLD); doc.rect(0, 86, PW, 3, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
+            doc.text('ENCORE DEVELOPMENT PARTNERS', M, 28);
+            doc.setFontSize(22); doc.text('Deal Proforma', M, 54);
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.text(address, M, 73);
+            doc.setFontSize(9);
+            doc.text('Generated ' + dateStr, PW - M, 28, { align: 'right' });
+            if (status) doc.text('Status: ' + status, PW - M, 73, { align: 'right' });
+            let y = 108;
+
+            const need = h => { if (y + h > PH - 50) { doc.addPage(); y = M; } };
+            let fields = [];
+            const flushFields = () => {
+                if (!fields.length) return;
+                const body = [];
+                for (let i = 0; i < fields.length; i += 2) {
+                    const a = fields[i], b = fields[i + 1] || { k: '', v: '' };
+                    body.push([a.k, a.v, b.k, b.v]);
+                }
+                doc.autoTable({
+                    startY: y, body, theme: 'plain', margin: { left: M, right: M },
+                    styles: { fontSize: 8.5, cellPadding: { top: 3, bottom: 3, left: 4, right: 4 }, textColor: 30 },
+                    columnStyles: {
+                        0: { fontStyle: 'bold', textColor: [90, 100, 110], cellWidth: 135 }, 1: { halign: 'left', cellWidth: 175 },
+                        2: { fontStyle: 'bold', textColor: [90, 100, 110], cellWidth: 135 }, 3: { halign: 'left' }
+                    }
+                });
+                y = doc.lastAutoTable.finalY + 10;
+                fields = [];
+            };
+
+            const bodyCell0 = (tbl, idx) => { const r = Array.from(tbl.rows).find(r => r.parentElement.tagName !== 'THEAD'); const c = r && r.cells[idx]; return !!(c && c.classList.contains('align-right')); };
+            const root = document.querySelector('#modelPage .container');
+            root.querySelectorAll('.phase-header, table.excel-table, label').forEach(el => {
+                if (el.tagName === 'LABEL') {
+                    if (el.closest('table')) return;
+                    const cb = el.querySelector('input[type=checkbox]');
+                    if (cb) {
+                        fields.push({ k: 'Interest reserve', v: cb.checked ? 'Included' : 'Not included' });
+                        return;
+                    }
+                    const valEl = el.nextElementSibling;
+                    if (!valEl || valEl.querySelector('[id^=newHurdle]') || valEl.id.startsWith('newHurdle')) return;
+                    if (valEl.querySelector('button')) return;
+                    fields.push({ k: pdfCellText(el), v: pdfCellText(valEl) });
+                    return;
+                }
+                if (el.classList.contains('phase-header')) {
+                    flushFields();
+                    const num = el.querySelector('.phase-number'), title = el.querySelector('.phase-title');
+                    if (!title) return;
+                    need(80);
+                    const label = (num ? pdfCellText(num) + '   ' : '') + pdfCellText(title);
+                    doc.setFillColor(...NAVY); doc.rect(M, y, PW - 2 * M, 22, 'F');
+                    doc.setFillColor(...GOLD); doc.rect(M, y, 4, 22, 'F');
+                    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
+                    doc.text(label, M + 12, y + 15);
+                    y += 28;
+                    return;
+                }
+                // table
+                flushFields();
+                const headRow = el.tHead && el.tHead.rows[0];
+                const head = headRow ? [Array.from(headRow.cells).map(c => ({ content: pdfCellText(c), styles: { halign: (bodyCell0(el, c.cellIndex) ? 'right' : 'left') } }))] : undefined;
+                const bodyRows = Array.from(el.rows).filter(r => !headRow || r !== headRow);
+                if (!bodyRows.length) return;
+                const rowCls = [];
+                const body = bodyRows.map(r => {
+                    rowCls.push(r.className || '');
+                    return Array.from(r.cells).map(c => ({
+                        content: pdfCellText(c), colSpan: c.colSpan > 1 ? c.colSpan : 1,
+                        styles: { halign: c.classList.contains('align-right') ? 'right' : 'left' }
+                    }));
+                });
+                need(60);
+                doc.autoTable({
+                    startY: y, head, body, theme: 'grid', margin: { left: M, right: M },
+                    styles: { fontSize: 8, cellPadding: 3, lineColor: [208, 214, 220], lineWidth: 0.4, textColor: 30, overflow: 'linebreak' },
+                    headStyles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold' },
+                    alternateRowStyles: { fillColor: [250, 251, 252] },
+                    didParseCell: d => {
+                        if (d.section !== 'body') return;
+                        const cls = rowCls[d.row.index] || '';
+                        if (cls.includes('total-row')) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = [232, 244, 248]; }
+                        else if (cls.includes('breakdown-row')) { d.cell.styles.textColor = [90, 100, 110]; }
+                    }
+                });
+                y = doc.lastAutoTable.finalY + 16;
+            });
+            flushFields();
+
+            // Footer on every page
+            const pages = doc.internal.getNumberOfPages();
+            for (let p = 1; p <= pages; p++) {
+                doc.setPage(p);
+                doc.setDrawColor(...GOLD); doc.setLineWidth(0.6); doc.line(M, PH - 36, PW - M, PH - 36);
+                doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120, 128, 136);
+                doc.text('Encore Development Partners - ' + address + ' - Deal Proforma', M, PH - 24);
+                doc.text('Page ' + p + ' of ' + pages, PW - M, PH - 24, { align: 'right' });
+            }
+            doc.save(address.replace(/[\\/:*?"<>|]/g, '').trim() + ' - Deal Proforma.pdf');
+        }
+
+        document.getElementById('exportPdfBtn').addEventListener('click', exportFormattedPdf);
         document.getElementById('newProjectBtn').addEventListener('click', () => showModel(null));
         document.getElementById('saveProjectBtn').addEventListener('click', saveProject);
 
